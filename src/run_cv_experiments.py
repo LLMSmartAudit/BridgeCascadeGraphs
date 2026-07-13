@@ -44,7 +44,8 @@ from models import (
 )
 from train_eval import (
     build_edge_sequence, derive_targets, featurize_edge, collate_fn,
-    train_model, evaluate, CascadeEventDataset,
+    train_model, evaluate, CascadeEventDataset, platforms_observed_by,
+    REACH_TARGET_HOURS,
 )
 from feature_engineering import (
     build_enhanced_edge_sequence, featurize_edge_enhanced, ENH_FEAT_DIM, FAMILY_DIMS,
@@ -62,13 +63,14 @@ def build_base_inputs(events, graphs):
         feats = np.stack([featurize_edge(e) for e in edges])
         arrival_hours = np.array([e["arrival_hour"] for e in edges], dtype=np.float32)
         event_tensors[eid] = {"feats": feats, "arrival_hours": arrival_hours}
-        transitions, cutoff, final_depth = derive_targets(G, edges)
-        event_targets[eid] = {"transitions": transitions, "reach24h_cutoff": cutoff,
-                               "final_depth": final_depth}
-        platforms_at_24h = set()
-        for e in edges:
-            if e["arrival_hour"] <= 24:
-                platforms_at_24h.add(e["src_platform"]); platforms_at_24h.add(e["dst_platform"])
+        transitions, reach_cutoff, depth_cutoff, final_depth = derive_targets(G, edges)
+        event_targets[eid] = {
+            "transitions": transitions,
+            "reach_observation_cutoff": reach_cutoff,
+            "depth_observation_cutoff": depth_cutoff,
+            "final_depth": final_depth,
+        }
+        platforms_at_24h = platforms_observed_by(G, REACH_TARGET_HOURS)
         labels_by_event[eid] = {"reach24h": int(len(platforms_at_24h) >= 3), "final_depth": final_depth}
     return event_tensors, event_targets, labels_by_event
 

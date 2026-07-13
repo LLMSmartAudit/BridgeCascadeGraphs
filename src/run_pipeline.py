@@ -13,7 +13,8 @@ from build_cascade_graphs import load_canonical_events, build_all_graphs, PLATFO
 from models import Tier0GraphMixer, Tier1FreqTransformer, Tier1NoTimeAblation, StaticGraphSAGE, TGNLiteMemory
 from train_eval import (
     build_edge_sequence, derive_targets, featurize_edge, CascadeEventDataset, collate_fn,
-    train_model, evaluate, cascade_accuracy_at_k, early_stop_rate, platform_influence_score,
+    train_model, evaluate, cascade_accuracy_at_k, early_stabilization_fraction,
+    platform_influence_score, platforms_observed_by, REACH_TARGET_HOURS,
 )
 
 
@@ -29,12 +30,14 @@ def main(raw_dir, seed=42):
         feats = np.stack([featurize_edge(e) for e in edges])
         arrival_hours = np.array([e["arrival_hour"] for e in edges], dtype=np.float32)
         event_tensors[eid] = {"feats": feats, "arrival_hours": arrival_hours}
-        transitions, cutoff, final_depth = derive_targets(G, edges)
-        event_targets[eid] = {"transitions": transitions, "reach24h_cutoff": cutoff, "final_depth": final_depth}
-        platforms_at_24h = set()
-        for e in edges:
-            if e["arrival_hour"] <= 24:
-                platforms_at_24h.add(e["src_platform"]); platforms_at_24h.add(e["dst_platform"])
+        transitions, reach_cutoff, depth_cutoff, final_depth = derive_targets(G, edges)
+        event_targets[eid] = {
+            "transitions": transitions,
+            "reach_observation_cutoff": reach_cutoff,
+            "depth_observation_cutoff": depth_cutoff,
+            "final_depth": final_depth,
+        }
+        platforms_at_24h = platforms_observed_by(G, REACH_TARGET_HOURS)
         labels_by_event[eid] = {"reach24h": int(len(platforms_at_24h) >= 3), "final_depth": final_depth}
 
     # depth-stratified event-disjoint split
@@ -75,11 +78,14 @@ def main(raw_dir, seed=42):
     print("\n=== Table 3: new metrics (test set) ===")
     for name, model in trained.items():
         acc_by_k = cascade_accuracy_at_k(model, test_ids, event_tensors, event_targets)
-        esr, n_stable = early_stop_rate(model, test_ids, event_tensors, labels_by_event)
-        print(name, "CascadeAcc@K:", {k: round(v[0], 3) for k, v in acc_by_k.items()}, "EarlyStopRate:", round(esr, 3))
+        esf, n_stable = early_stabilization_fraction(
+            model, test_ids, event_tensors, labels_by_event)
+        print(name, "CascadeAcc@K:", {k: round(v[0], 3) for k, v in acc_by_k.items()},
+              "EarlyStabilizationFraction:", round(esf, 3),
+              "StabilizationCoverage:", n_stable)
 
     print("\nPlatform Influence Score:")
-    for row in platform_influence_score(events):
+    for row in platform_influence_score(graphs):
         print(row)
 
 

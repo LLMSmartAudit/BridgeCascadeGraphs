@@ -176,8 +176,11 @@ class TGNLiteMemory(nn.Module):
 
 
 class CascadeModel(nn.Module):
-    """Wraps any of the encoders above with the paper's 3 task heads: Reach@24h (binary),
-    Next-hop platform (4-way), Final cascade depth (3-threshold ordinal over {1,2,3,4})."""
+    """Three prospective task heads over shared causal states.
+
+    Reach@24h uses the 12h state, next-hop uses the state before each transition,
+    and final depth uses the 24h state. Cutoff selection is handled in train_eval.py.
+    """
     def __init__(self, encoder, hid=HID):
         super().__init__()
         self.encoder = encoder
@@ -199,20 +202,33 @@ class CascadeModel(nn.Module):
         return out
 
 
-def ordinal_depth_logits_to_probs(logits):
-    """logits: [B,3] for P(depth>1), P(depth>2), P(depth>3); depth in {1,2,3,4}."""
-    probs_gt = torch.sigmoid(logits)
+def ordered_ordinal_logits(raw_logits):
+    """Map unconstrained head outputs to decreasing cumulative-threshold logits.
+
+    The first output is the logit for P(depth > 1). The remaining two outputs
+    parameterize positive gaps, so the resulting logits (and probabilities) obey
+    P(depth > 1) >= P(depth > 2) >= P(depth > 3).
+    """
+    first = raw_logits[:, :1]
+    gaps = F.softplus(raw_logits[:, 1:])
+    return torch.cat([first, first - torch.cumsum(gaps, dim=1)], dim=1)
+
+
+def ordinal_depth_logits_to_probs(raw_logits):
+    """Return valid class probabilities for depth classes {1,2,3,4}."""
+    probs_gt = torch.sigmoid(ordered_ordinal_logits(raw_logits))
     p1 = 1 - probs_gt[:, 0]
     p2 = probs_gt[:, 0] - probs_gt[:, 1]
     p3 = probs_gt[:, 1] - probs_gt[:, 2]
     p4 = probs_gt[:, 2]
-    return torch.stack([p1, p2, p3, p4], dim=1).clamp(min=1e-8)
+    return torch.stack([p1, p2, p3, p4], dim=1)
 
 
-def ordinal_loss(logits, target_class):
+def ordinal_loss(raw_logits, target_class):
     thresh_targets = torch.stack([
         (target_class >= 1).float(),
         (target_class >= 2).float(),
         (target_class >= 3).float(),
     ], dim=1)
-    return F.binary_cross_entropy_with_logits(logits, thresh_targets)
+    return F.binary_cross_entropy_with_logits(
+        ordered_ordinal_logits(raw_logits), thresh_targets)

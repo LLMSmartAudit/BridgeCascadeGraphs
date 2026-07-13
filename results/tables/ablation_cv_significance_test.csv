@@ -1,4 +1,2 @@
-metric,tier1_full_mean,tier1_notime_mean,diff_full_minus_notime,paired_t_pvalue,significant_at_0.05
-reach_acc,0.8418181818181818,0.86,-0.018181818181818167,0.17780780835622137,False
-depth_macrof1,0.4531603862652457,0.6574837420348255,-0.20432335576958005,0.05882219607473945,False
-nexthop_acc,0.3852548243443839,0.45215239980207816,-0.06689757545769418,0.4366107548018806,False
+metric,status
+all,Not reported in the manuscript; matched fold-level outputs are required for recomputation

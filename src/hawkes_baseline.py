@@ -159,32 +159,47 @@ def simulate_hawkes_forward(mu, A, beta, hist_hours, hist_marks, t_start, t_hori
     return sim_events
 
 
-def predict_reach24h(mu, A, beta, hours, marks, n_sims=200, rng=None):
-    """Monte Carlo P(>=3 distinct platforms observed within 24h of t0)."""
+def predict_reach24h(mu, A, beta, hours, marks, observation_hour=12.0,
+                     target_hour=24.0, n_sims=200, rng=None):
+    """Forecast P(reaching >=3 platforms by ``target_hour`` from an earlier prefix."""
     if rng is None:
         rng = np.random.default_rng(0)
     if len(marks) == 0:
         return 0.0
-    seed_platform = marks[0]
+    observed_mask = hours <= observation_hour
+    observed_hours = hours[observed_mask]
+    observed_marks = marks[observed_mask]
+    if len(observed_marks) == 0:
+        return 0.0
+    observed_platforms = set(observed_marks.tolist())
     reach_count = 0
     for _ in range(n_sims):
-        sim = simulate_hawkes_forward(mu, A, beta, np.array([0.0]), np.array([seed_platform]),
-                                       t_start=0.0, t_horizon=24.0, rng=rng)
-        plats = {seed_platform} | {m for t, m in sim}
+        sim = simulate_hawkes_forward(
+            mu, A, beta, observed_hours, observed_marks,
+            t_start=observation_hour, t_horizon=target_hour, rng=rng)
+        plats = observed_platforms | {m for _, m in sim}
         if len(plats) >= 3:
             reach_count += 1
     return reach_count / n_sims
 
 
-def predict_final_depth(mu, A, beta, seed_platform, n_sims=200, horizon=504.0, rng=None):
-    """Monte Carlo median final distinct-platform count by `horizon` hours."""
+def predict_final_depth(mu, A, beta, hours, marks, observation_hour=24.0,
+                        n_sims=200, horizon=504.0, rng=None):
+    """Forecast final depth by ``horizon`` from history observed through a cutoff."""
     if rng is None:
         rng = np.random.default_rng(0)
+    observed_mask = hours <= observation_hour
+    observed_hours = hours[observed_mask]
+    observed_marks = marks[observed_mask]
+    if len(observed_marks) == 0:
+        return 1, [1] * n_sims
+    observed_platforms = set(observed_marks.tolist())
     depths = []
     for _ in range(n_sims):
-        sim = simulate_hawkes_forward(mu, A, beta, np.array([0.0]), np.array([seed_platform]),
-                                       t_start=0.0, t_horizon=horizon, rng=rng)
-        plats = {seed_platform} | {m for t, m in sim}
+        sim = simulate_hawkes_forward(
+            mu, A, beta, observed_hours, observed_marks,
+            t_start=observation_hour, t_horizon=horizon, rng=rng)
+        plats = observed_platforms | {m for _, m in sim}
         depths.append(len(plats))
     return int(np.round(np.median(depths))), depths
 

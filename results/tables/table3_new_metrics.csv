@@ -1,5 +1,5 @@
-model,CascadeAcc@1,CascadeAcc@2,CascadeAcc@3,EarlyStopRate
-Tier0_GraphMixer,0.188,0.615,0.5,0.143
-Tier1_FreqTransformer,0.188,0.538,0.667,0.107
-Legacy_StaticGraphSAGE,0.188,0.462,0.833,0.082
-Legacy_TGN_lite,0.188,0.308,0.667,0.175
+model,CascadeAcc@1_mean,CascadeAcc@1_std,CascadeAcc@2_mean,CascadeAcc@2_std,CascadeAcc@3_mean,CascadeAcc@3_std,EarlyStabilizationFraction_mean,EarlyStabilizationFraction_std
+Tier0_GraphMixer,0.319,0.086,0.448,0.117,0.796,0.226,0.175,0.062
+Tier1_FreqTransformer,0.332,0.082,0.398,0.113,0.768,0.165,0.116,0.053
+Legacy_StaticGraphSAGE,0.301,0.071,0.448,0.093,0.707,0.301,0.047,0.029
+Legacy_TGN_lite,0.292,0.054,0.376,0.108,0.686,0.171,0.170,0.082

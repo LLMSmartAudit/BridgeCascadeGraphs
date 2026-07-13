@@ -24,7 +24,8 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 
 from build_cascade_graphs import load_canonical_events, build_all_graphs, PLATFORM_IDX
-from train_eval import build_edge_sequence, derive_targets
+from train_eval import build_edge_sequence, derive_targets, platforms_observed_by
+from train_eval import REACH_OBSERVATION_HOURS, REACH_TARGET_HOURS, DEPTH_OBSERVATION_HOURS
 from cv_protocol import make_fold_assignment, NFOLDS
 from hawkes_baseline import (
     build_marked_sequence, fit_hawkes, predict_reach24h, predict_final_depth,
@@ -38,11 +39,8 @@ def build_labels_and_transitions(graphs):
     labels_by_event, transitions_by_event = {}, {}
     for eid, G in graphs.items():
         edges = build_edge_sequence(G)
-        transitions, cutoff, final_depth = derive_targets(G, edges)
-        platforms_at_24h = set()
-        for e in edges:
-            if e["arrival_hour"] <= 24:
-                platforms_at_24h.add(e["src_platform"]); platforms_at_24h.add(e["dst_platform"])
+        transitions, _, _, final_depth = derive_targets(G, edges)
+        platforms_at_24h = platforms_observed_by(G, REACH_TARGET_HOURS)
         labels_by_event[eid] = {"reach24h": int(len(platforms_at_24h) >= 3), "final_depth": final_depth}
         # transitions: (n_obs, target_platform_idx, hour) -> keep (hour, target_platform_idx)
         transitions_by_event[eid] = [(hour, target_plat) for (_, target_plat, hour) in transitions]
@@ -60,14 +58,18 @@ def evaluate_hawkes_on_events(mu, A, beta, test_eids, graphs, labels_by_event,
         hours, marks = build_marked_sequence(graphs[eid])
         if len(hours) == 0:
             continue
-        seed_platform = int(marks[0])
-
-        p_reach = predict_reach24h(mu, A, beta, hours, marks, n_sims=n_sims, rng=rng)
+        p_reach = predict_reach24h(
+            mu, A, beta, hours, marks,
+            observation_hour=REACH_OBSERVATION_HOURS,
+            target_hour=REACH_TARGET_HOURS,
+            n_sims=n_sims, rng=rng)
         reach_preds.append(int(p_reach > 0.5))
         reach_tgts.append(labels_by_event[eid]["reach24h"])
 
-        depth_pred, _ = predict_final_depth(mu, A, beta, seed_platform, n_sims=n_sims,
-                                             horizon=504.0, rng=rng)
+        depth_pred, _ = predict_final_depth(
+            mu, A, beta, hours, marks,
+            observation_hour=DEPTH_OBSERVATION_HOURS,
+            horizon=504.0, n_sims=n_sims, rng=rng)
         depth_pred = max(1, min(4, depth_pred))
         depth_preds.append(depth_pred - 1)
         depth_tgts.append(labels_by_event[eid]["final_depth"] - 1)
@@ -80,7 +82,7 @@ def evaluate_hawkes_on_events(mu, A, beta, test_eids, graphs, labels_by_event,
     return {
         "reach_acc": accuracy_score(reach_tgts, reach_preds) if reach_tgts else float("nan"),
         "reach_f1": f1_score(reach_tgts, reach_preds, zero_division=0) if reach_tgts else float("nan"),
-        "depth_macrof1": f1_score(depth_tgts, depth_preds, average="macro", zero_division=0) if depth_tgts else float("nan"),
+        "depth_macrof1": f1_score(depth_tgts, depth_preds, labels=[1, 2, 3], average="macro", zero_division=0) if depth_tgts else float("nan"),
         "depth_mae": np.mean(np.abs(np.array(depth_preds) - np.array(depth_tgts))) if depth_tgts else float("nan"),
         "nexthop_acc": accuracy_score(nh_tgts, nh_preds) if nh_tgts else float("nan"),
     }

@@ -1,6 +1,7 @@
 """
 train_eval.py -- dataset construction, training loop, task-head losses, and the three
-new evaluation metrics (Cascade Accuracy@K, Early Stop Rate, Platform Influence Score)
+new evaluation metrics (Cascade Accuracy@K, Early Stabilization Fraction,
+Platform Influence Score)
 for Bridge Cascade Graphs. Depends on models.py (Tier0GraphMixer, Tier1FreqTransformer,
 CascadeModel, ordinal_loss, ordinal_depth_logits_to_probs) and on cascade graphs built
 by build_cascade_graphs.py.
@@ -17,6 +18,9 @@ PLATFORMS = ["weibo", "zhihu", "bilibili", "douyin"]
 PLATFORM_IDX = {p: i for i, p in enumerate(PLATFORMS)}
 PHASES = ["emergence", "pre_event", "diffusion", "peak", "decline"]
 PHASES_IDX = {p: i for i, p in enumerate(PHASES)}
+REACH_OBSERVATION_HOURS = 12.0
+REACH_TARGET_HOURS = 24.0
+DEPTH_OBSERVATION_HOURS = 24.0
 
 
 def featurize_edge(e):
@@ -47,10 +51,32 @@ def build_edge_sequence(G):
     return edges
 
 
+def _cutoff_position(edges, observation_hour):
+    """Index of the last edge available at ``observation_hour``, or -1 if none."""
+    cutoff = -1
+    for i, edge in enumerate(edges):
+        if edge["arrival_hour"] <= observation_hour:
+            cutoff = i
+        else:
+            break
+    return cutoff
+
+
+def platforms_observed_by(G, cutoff_hour):
+    """Platforms with a bridge-participating post timestamped by a cutoff."""
+    return {
+        attrs["platform"] for _, attrs in G.nodes(data=True)
+        if attrs["hours_since_t0"] <= cutoff_hour
+    }
+
+
 def derive_targets(G, edges):
-    """Reach@24h cutoff position, final_depth, and next-hop (n_obs, target_platform_idx,
-    hour) transitions -- one per NEW platform introduced after the first (root) platform,
-    keyed on the count of edges observed strictly before that node's arrival time."""
+    """Build prospective observation cutoffs and event-level targets.
+
+    Reach@24h is forecast from the edge prefix observed through 12h. Final cascade
+    depth is forecast from the prefix observed through 24h. Next-hop transitions use
+    only edges strictly preceding each new platform's arrival.
+    """
     nodes_sorted = sorted(G.nodes(data=True), key=lambda x: x[1]["hours_since_t0"])
     seen = set()
     transitions = []
@@ -61,14 +87,10 @@ def derive_targets(G, edges):
                 n_obs = sum(1 for e in edges if e["arrival_hour"] < h)
                 transitions.append((n_obs, PLATFORM_IDX[plat], h))
             seen.add(plat)
-    cutoff = -1
-    for i, e in enumerate(edges):
-        if e["arrival_hour"] <= 24:
-            cutoff = i
-        else:
-            break
+    reach_observation_cutoff = _cutoff_position(edges, REACH_OBSERVATION_HOURS)
+    depth_observation_cutoff = _cutoff_position(edges, DEPTH_OBSERVATION_HOURS)
     final_depth = len(set(attrs["platform"] for _, attrs in G.nodes(data=True)))
-    return transitions, cutoff, final_depth
+    return transitions, reach_observation_cutoff, depth_observation_cutoff, final_depth
 
 
 class CascadeEventDataset(Dataset):
@@ -90,7 +112,9 @@ class CascadeEventDataset(Dataset):
         tgt = self.event_targets[eid]
         return {
             "eid": eid, "feats": torch.from_numpy(feats), "arrival_hours": torch.from_numpy(arrival_hours),
-            "T": feats.shape[0], "transitions": tgt["transitions"], "cutoff": tgt["reach24h_cutoff"],
+            "T": feats.shape[0], "transitions": tgt["transitions"],
+            "reach_cutoff": tgt["reach_observation_cutoff"],
+            "depth_cutoff": tgt["depth_observation_cutoff"],
             "final_depth": tgt["final_depth"] - 1, "reach24h": self.labels_by_event[eid]["reach24h"],
         }
 
@@ -111,15 +135,15 @@ def compute_losses_and_preds(model, batch):
     feats, hours, mask, meta = batch["feats"], batch["hours"], batch["mask"], batch["meta"]
     states = model.encode(feats, hours, mask)
 
-    cutoff_pos = torch.tensor([m["cutoff"] for m in meta], dtype=torch.long)
-    reach_state = model.state_at(states, mask, cutoff_pos)
+    reach_cutoff_pos = torch.tensor([m["reach_cutoff"] for m in meta], dtype=torch.long)
+    reach_state = model.state_at(states, mask, reach_cutoff_pos)
     reach_logit = model.reach_head(reach_state).squeeze(-1)
     reach_target = torch.tensor([float(m["reach24h"]) for m in meta])
     reach_loss = F.binary_cross_entropy_with_logits(reach_logit, reach_target)
     reach_pred = (torch.sigmoid(reach_logit) > 0.5).long()
 
-    last_pos = torch.tensor([m["T"]-1 for m in meta], dtype=torch.long)
-    depth_state = model.state_at(states, mask, last_pos)
+    depth_cutoff_pos = torch.tensor([m["depth_cutoff"] for m in meta], dtype=torch.long)
+    depth_state = model.state_at(states, mask, depth_cutoff_pos)
     depth_logits = model.depth_head(depth_state)
     depth_target = torch.tensor([m["final_depth"] for m in meta], dtype=torch.long)
     depth_loss = ordinal_loss(depth_logits, depth_target)
@@ -162,7 +186,9 @@ def evaluate(model, loader):
         "loss": total_loss / max(n_batches, 1),
         "reach_acc": accuracy_score(buf["reach_tgt"], buf["reach_pred"]) if buf["reach_tgt"] else float("nan"),
         "reach_f1": f1_score(buf["reach_tgt"], buf["reach_pred"], zero_division=0) if buf["reach_tgt"] else float("nan"),
-        "depth_macrof1": f1_score(buf["depth_tgt"], buf["depth_pred"], average="macro", zero_division=0) if buf["depth_tgt"] else float("nan"),
+        # Bridge-active cross-platform graphs have supported depths 2--4,
+        # represented internally by zero-based classes 1--3.
+        "depth_macrof1": f1_score(buf["depth_tgt"], buf["depth_pred"], labels=[1, 2, 3], average="macro", zero_division=0) if buf["depth_tgt"] else float("nan"),
         "depth_mae": np.mean(np.abs(np.array(buf["depth_pred"]) - np.array(buf["depth_tgt"]))) if buf["depth_tgt"] else float("nan"),
         "nexthop_acc": accuracy_score(buf["nh_tgt"], buf["nh_pred"]) if buf["nh_tgt"] else float("nan"),
     }
@@ -220,9 +246,16 @@ def cascade_accuracy_at_k(model, ids, event_tensors, event_targets, max_k=3):
     return {k: (np.mean(v) if v else float("nan"), len(v)) for k, v in results_by_k.items()}
 
 
-def early_stop_rate(model, ids, event_tensors, labels_by_event, window_hours=504, step_hours=6):
-    """Earliest fraction of the observation window at which the model's cascade-depth-based
-    reach prediction matches ground truth and does not flip afterward."""
+def early_stabilization_fraction(model, ids, event_tensors, labels_by_event,
+                                 window_hours=504, step_hours=6):
+    """Mean normalized earliest stable snapshot for the binary decision depth >= 3.
+
+    Prefix predictions are evaluated every ``step_hours`` within ``window_hours``.
+    For each cascade whose decision eventually stabilizes to the correct target, the
+    earliest stable snapshot index is divided by the total number of snapshots. The
+    returned count is the coverage (number of cascades that stabilize). Lower values
+    indicate earlier stabilization. This is a timing fraction, not a rate of cascades.
+    """
     from models import ordinal_depth_logits_to_probs
     snapshot_hours = list(range(1, window_hours + 1, step_hours))
     model.eval()
@@ -252,19 +285,19 @@ def early_stop_rate(model, ids, event_tensors, labels_by_event, window_hours=504
     return (np.mean(fracs) if fracs else float("nan")), len(fracs)
 
 
-def platform_influence_score(events):
-    """Per-platform origination/reception ratio from bridge_pairs direction -- an independent,
-    non-model-dependent sanity metric. events: dict of eid -> raw CPHot event JSON."""
+# Backward-compatible alias for callers using the earlier, inaccurate name.
+early_stop_rate = early_stabilization_fraction
+
+
+def platform_influence_score(graphs):
+    """Per-platform origination/reception ratio from timestamp-directed graph edges."""
     origin_count, receive_count = {}, {}
-    for eid, d in events.items():
-        posts_by_id = {p["post_id"]: p for p in d["posts"]}
-        for bp in d.get("bridge_pairs", []):
-            a, b = bp
-            pa, pb = posts_by_id.get(a), posts_by_id.get(b)
-            if pa is None or pb is None:
-                continue
-            origin_count[pa["platform"]] = origin_count.get(pa["platform"], 0) + 1
-            receive_count[pb["platform"]] = receive_count.get(pb["platform"], 0) + 1
+    for G in graphs.values():
+        for u, v in G.edges():
+            src = G.nodes[u]["platform"]
+            dst = G.nodes[v]["platform"]
+            origin_count[src] = origin_count.get(src, 0) + 1
+            receive_count[dst] = receive_count.get(dst, 0) + 1
     rows = []
     for p in PLATFORMS:
         o, r = origin_count.get(p, 0), receive_count.get(p, 0)
