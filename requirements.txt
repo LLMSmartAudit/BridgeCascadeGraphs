@@ -6,3 +6,4 @@ torch
 networkx
 python-dateutil
 matplotlib
+xgboost

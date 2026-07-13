@@ -82,14 +82,13 @@ def build_event_graph(eid, d):
         if a not in G.nodes or b not in G.nodes:
             continue
         ta, tb = G.nodes[a]["timestamp"], G.nodes[b]["timestamp"]
-        if not (ta <= tb):
-            continue  # enforce earlier-to-later direction
-        s = scored_by_pair.get((a, b), {})
-        G.add_edge(a, b,
+        u, v = (a, b) if ta <= tb else (b, a)
+        s = scored_by_pair.get((a, b), scored_by_pair.get((b, a), {}))
+        G.add_edge(u, v,
                     s1=s.get("s1", 0.0), s2=s.get("s2", 0.0),
                     s3=s.get("s3", 0.0), s4=s.get("s4", 0.0),
                     phase=s.get("phase", "unknown"),
-                    dt_hours=(tb - ta).total_seconds() / 3600.0)
+                    dt_hours=abs((tb - ta).total_seconds()) / 3600.0)
 
     G.graph["event_id"] = eid
     G.graph["t0"] = t0
@@ -100,7 +99,7 @@ def build_all_graphs(events):
     graphs, skipped = {}, []
     for eid, d in events.items():
         G = build_event_graph(eid, d)
-        if G is None or G.number_of_nodes() == 0:
+        if G is None or G.number_of_edges() == 0:
             skipped.append(eid)
             continue
         graphs[eid] = G
