@@ -1,0 +1,3 @@
+variant,reach24h_acc,nexthop_acc,depth_macroF1,depth_MAE
+"Tier1_FreqTransformer (full, with time/freq encoding)",0.75,0.4,0.403,0.625
+Tier1_NoTimeAblation (time/freq features zeroed),0.875,0.457,0.71,0.312

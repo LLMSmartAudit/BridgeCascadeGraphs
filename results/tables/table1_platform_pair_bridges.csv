@@ -1,0 +1,7 @@
+platform_a,platform_b,bridge_edges
+weibo,zhihu,4770
+bilibili,weibo,3711
+bilibili,zhihu,2535
+bilibili,douyin,1366
+douyin,weibo,423
+douyin,zhihu,144

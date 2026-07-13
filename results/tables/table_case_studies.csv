@@ -1,0 +1,4 @@
+case,event_id,platform_order,n_bridge_nodes,n_bridge_edges,true_final_depth,true_reach24h,tier0_depth_pred,tier1_depth_pred,tier0_reach_pred,tier1_reach_pred,tier0_nexthop_acc,tier1_nexthop_acc
+Full 4-hop cascade,openai_o1_001,bilibili -> zhihu -> douyin -> weibo,121,131,4,0,4,3,0,0,3/3,2/3
+Early-stop cascade,shanghai_lockdown_2022_001,zhihu -> bilibili,5,3,2,0,2,2,0,0,0/1,0/1
+Model misprediction (depth/reach),sora_debut_001,douyin -> zhihu,14,14,2,0,3,3,1,1,1/1,1/1

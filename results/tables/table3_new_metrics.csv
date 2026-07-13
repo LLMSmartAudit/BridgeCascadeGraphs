@@ -1,0 +1,5 @@
+model,CascadeAcc@1,CascadeAcc@2,CascadeAcc@3,EarlyStopRate
+Tier0_GraphMixer,0.188,0.615,0.5,0.143
+Tier1_FreqTransformer,0.188,0.538,0.667,0.107
+Legacy_StaticGraphSAGE,0.188,0.462,0.833,0.082
+Legacy_TGN_lite,0.188,0.308,0.667,0.175

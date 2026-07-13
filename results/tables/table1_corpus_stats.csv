@@ -1,0 +1,16 @@
+statistic,value
+Total events (canonical raw pool),117
+Events with >=1 bridge edge (used for cascade graphs),106
+Events with zero bridge edges (excluded),11
+Total posts,150649
+Total bridge_pairs (edges),12949
+Total scored_pairs (candidates),69558
+Posts on bilibili,63985
+Posts on weibo,46819
+Posts on zhihu,35736
+Posts on douyin,4109
+Median cascade-graph nodes (bridge-participating posts),56
+Median cascade-graph edges,57
+Events reaching 2 platforms,23
+Events reaching 3 platforms,45
+Events reaching 4 platforms,38

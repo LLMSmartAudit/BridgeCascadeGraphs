@@ -1,0 +1,6 @@
+diagnostic,value
+majority_class_reach24h_acc,0.7641509433962265
+majority_class_depth_macrof1,0.19867549668874174
+majority_class_depth_mae,0.5754716981132075
+majority_class_nexthop_acc,0.32158590308370044
+hawkes_pooled_reach_auc,0.6590123456790123

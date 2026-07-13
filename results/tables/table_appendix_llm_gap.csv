@@ -1,0 +1,7 @@
+variant,task,n,accuracy,note
+Majority-class baseline,Next-hop (4-way),70,0.343,always predicts most frequent class
+LLM standalone (deepseek-v3-chat),Next-hop (4-way),70,0.357,"predicts ""weibo"" in 88.6% of cases"
+Tier 0 (GraphMixer),Next-hop (4-way),70,0.414,"graph encoder, no LLM"
+Tier 1 (FreqTransformer),Next-hop (4-way),70,0.400,"graph encoder, no LLM"
+Tier 0 + LLM feature,Next-hop (4-way),35,0.374,"0.371 without LLM; 10-seed mean"
+Tier 1 + LLM feature,Next-hop (4-way),35,0.409,"0.414 without LLM; 10-seed mean"
